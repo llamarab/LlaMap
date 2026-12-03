@@ -45,14 +45,88 @@ function PostForm() {
 | エラーが出るタイミング | 送信して戻ってきたとき | すぐ |
 | JavaScript なしで動く | 動く | 動かない |
 
+---
+
+## 追記(2026-12-03): zod と組み合わせて、サーバーアクションを呼ぶ
+
+React Hook Form は **フォームの状態を管理するライブラリ** で、入力チェックはその仕事の1つ。
+
+| 担当 | やること |
+|---|---|
+| zod | 「何が正しいか」というルールと文 |
+| React Hook Form | いつチェックして、エラーをどこに出して、いつ送るか |
+
+### 書き方
+
+```tsx
+const [state, formAction] = useActionState(registerUser, initialState); // サーバーのエラー用
+const [pending, startTransition] = useTransition();
+
+const { register, handleSubmit, formState: { errors } } = useForm<FormInput, unknown, FormOutput>({
+  resolver: zodResolver(signupFormSchema), // ルールはサーバーと共通の zod スキーマ
+  mode: "onTouched",                       // 離れたときにチェック、そのあとは入力のたびに
+});
+
+// チェックが全部通ったときだけ呼ばれる → いつものサーバーアクションに FormData で渡す
+function onValid(values: FormOutput) {
+  const formData = new FormData();
+  formData.set("email", values.email);
+  startTransition(() => formAction(formData));
+}
+
+<form onSubmit={handleSubmit(onValid)} noValidate>  {/* noValidate: ブラウザ標準の吹き出しを使わない */}
+  <Input aria-invalid={!!errors.email} aria-describedby="email-error" {...register("email")} />
+  <FieldError id="email-error" message={errors.email?.message} />
+</form>
+```
+
+- `useForm` の型は `<入力の型, 使わない, チェック後の型>`。zod で `trim()` などをしていると、入力と出力の型が変わるため
+- サーバーアクションは `startTransition` の中で呼ぶ(`pending` が「送信中」になる)
+- ブラウザのチェックが通っても、**サーバーのチェックは残す**。サーバーでしか分からないエラー(メールアドレスの重複など)は `useActionState` の `state` で出す
+
+### mode(いつチェックするか)
+
+| mode | チェックするタイミング |
+|---|---|
+| `onSubmit`(初期値) | 送信したとき |
+| `onBlur` | 入力欄から離れたとき |
+| `onChange` | 入力するたび(打ち始めからエラーが出てうるさい) |
+| `onTouched` | 最初は離れたとき、そのあとは入力するたび(よく使う) |
+
+### 2つの欄を見比べる(パスワードと確認用)
+
+```ts
+export const signupFormSchema = signupSchema
+  .extend({ passwordConfirm: z.string().min(1, "確認用のパスワードを入力してください") })
+  .refine((d) => d.password === d.passwordConfirm, {
+    message: "パスワードが一致しません",
+    path: ["passwordConfirm"], // エラーを確認用の欄に付ける
+  });
+```
+
+**つまずいたこと**: パスワードの欄に `deps: ["passwordConfirm"]`(この欄が変わったら、あの欄もチェックする)を付けたら、**TAB で確認用の欄に移っただけで**「確認用のパスワードを入力してください」が出た。パスワードの欄から離れたときに、まだ触っていない確認用の欄までチェックしていたため。
+
+```ts
+register("password", {
+  onChange: () => {
+    // 確認用の欄を触ったあとだけ見直す
+    if (getFieldState("passwordConfirm").isTouched) void trigger("passwordConfirm");
+  },
+});
+```
+
 ## Noname では？
 
-今は要らない(項目が少なく、`required` / `maxLength` とサーバーのチェックで足りている)。
-**アカウント登録を作り込むとき**に検討する。
+**2026-12-03 に、新規登録とログインに入れた**(フロントエンドの非機能要件 (8))。前は「アカウント登録を作り込むときに検討する」としていた。
 
-- パスワードと確認用が一致するか
-- パスワードの強さ(8文字以上など)
-- メールアドレスの形式
-- ユーザー名がもう使われていないか
+| ファイル | 内容 |
+|---|---|
+| `packages/shared/src/validation.ts` | 新規登録の画面用 `signupFormSchema`(`signupSchema` + 確認用のパスワード)。API は今までどおり `signupSchema` |
+| `apps/web/src/components/FieldError.tsx` | 入力欄の下に出すエラー(`aria-describedby` で読み上げにも対応) |
+| `app/signup/SignupForm.tsx` | 確認用のパスワード付き。確認用はサーバーに送らない |
+| `app/login/LoginForm.tsx` | `loginSchema`(空でないかだけ。形式や長さのルールは見せない) |
 
-※ 入れても **サーバー側のチェックは消せない**(ブラウザのチェックは回避できるため)
+- サーバーアクションと API のチェックは変えていない(ブラウザのチェックは回避できるため)
+- **代わりに、ブラウザで読み込むファイルに zod が入る**。前は避けていた(`limits.ts` に数字だけを分けていた)が、サーバーと同じルール・同じ文を使うことを優先した
+- まだ: グループ作成・編集、記事の編集、`/home`(下書きの保存や確認ダイアログが絡むので最後)
+- 関連: [zod.md](zod.md)
