@@ -56,10 +56,69 @@ const run = (...args) => {
 
 ---
 
+## 追記(2026-12-03): 検索で使う
+
+入力のたびに検索すると、「あ」「あさ」「あさの」…と1文字ごとにサーバーへ問い合わせてしまう。**入力が止まってから1回だけ検索する** のが、Debounce の一番よくある使いどころ。
+
+```tsx
+const search = useDebouncedCallback(
+  (value: string) => {
+    const q = value.trim();
+    // URL の ?q= を変える → ページがサーバーで読み直され、一致する投稿だけが並ぶ
+    router.replace(q ? `/posts?q=${encodeURIComponent(q)}` : "/posts", { scroll: false });
+  },
+  300,
+  { onLeave: "cancel" }, // 画面を離れるときは、待っている検索を取り消す
+);
+
+<Input type="search" value={text} onChange={(e) => { setText(e.target.value); search.run(e.target.value); }} />
+```
+
+- **`router.replace`**(`push` ではない): 1文字ごとに履歴が増えて、「戻る」を何回も押すことにならないように
+- **URL(クエリ文字列)に入れる**: 再読み込み・「戻る」・リンクの共有をしても、検索した状態が残る([query-string.md](query-string.md))
+
+### 離れるときは「実行」か「取り消し」か
+
+| 使い道 | 画面を離れるときに待っている分を | 理由 |
+|---|---|---|
+| 下書きの保存 | **実行する**(flush) | 最後に打った文字を消さないため |
+| 検索 | **取り消す**(cancel) | 別のページに移ったあとで、検索ページに戻されないため |
+
+→ 同じフックに `{ onLeave: "flush" | "cancel" }` のオプションを足して、使う側で選べるようにした
+
+### 入力欄と URL のずれを直す
+
+日付の切り替えや「戻る」で URL の `?q=` が変わったら、入力欄もそれに合わせたい。**描画中に、前の値と比べて state を直す**(React のおすすめの書き方。useEffect を使わない)。
+
+```tsx
+const [text, setText] = useState(query);
+const [prevQuery, setPrevQuery] = useState(query);
+if (query !== prevQuery) {
+  setPrevQuery(query);
+  if (query !== text.trim()) setText(query); // 自分で打った結果なら、そのままにする
+}
+```
+
+### つまずいたこと: `%` で検索すると全部出た
+
+MySQL の `LIKE` では、`%`(何文字でも)と `_`(1文字)が **何にでも一致する記号** になる。Prisma の `contains` は、検索の言葉をそのまま `LIKE '%…%'` に入れるので、`%` で検索すると全部の記事に一致した。
+
+```ts
+// 前に \ を付けて、ただの文字として探す(\ 自体も \\ にする)
+export function escapeLikePattern(text: string) {
+  return text.replace(/[\\%_]/g, "\\$&");
+}
+```
+
+- 「Prisma がやってくれるはず」と思い込まずに、DB に直接問い合わせて確かめた(`%` で 8件中8件 → 直したあとは1件)
+- E2E テストにも「`%` で検索したら一致しない」を入れた([playwright.md](playwright.md))
+
+---
+
 ## Noname では？
 
 **2026-12-03 に、`/home` の下書きの自動保存で使った**(`hooks/useDebouncedCallback.ts`、0.5 秒。[local-storage.md](local-storage.md))。
 
 - 投稿するときは `cancel()` してから下書きを消す(待っていた保存が、あとで下書きを書き戻さないように)
 - コンポーネントが消えるときと、タブを閉じるとき(`pagehide`)は `flush()` して、最後に打った文字も保存する
-- フロントエンドの非機能要件 (13) の本来の例は「入力のたびに fetch する所(検索など)」。検索機能を作るときに、同じフックを使える([react-query.md](../2026-11-29/react-query.md) の「今後の候補」)
+- **同じ日に、投稿一覧(`/posts`)のキーワード検索でも使った**(0.3 秒、`components/PostSearchBox.tsx`)。タイトルか本文に含まれる記事だけを並べる。これでフロントエンドの非機能要件 (13) が ✔️
