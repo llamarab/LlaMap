@@ -144,6 +144,63 @@ it("グループ名は50文字まで", () => {
 
 ---
 
+## CD を作った(2026-12-11 追記)
+
+**release ブランチに push したら、テストを通してから本番の EC2 に自動で出す**。デプロイの方法は [deploy.md](../2026-12-09/deploy.md)、AWS 側の設定は [aws.md](../2026-12-09/aws.md)。
+
+```
+main に push              → CI(チェックだけ。本番は変わらない)
+git push origin main:release → Deploy
+  1. check : CI と同じチェック(ci.yml を呼ぶ)
+  2. deploy: OIDC で AWS にログイン → SSM で EC2 に「このコミットに合わせて作り直して」と頼む
+             → 15 秒ごとに結果を見に行き、EC2 の出力の最後を表示
+```
+
+### ワークフローの書き方
+
+| 書き方 | 意味 |
+|---|---|
+| `on: push: branches: [release]` | release への push で動く |
+| `on: workflow_call:`(ci.yml 側) | ほかのワークフローから呼べるようにする。同じチェックを2回書かずに済む |
+| `jobs.check.uses: ./.github/workflows/ci.yml` | ci.yml をジョブとして呼ぶ |
+| `needs: check` | check が通ってから動く。落ちたら本番には何もしない |
+| `concurrency: group: deploy` | デプロイを1つずつ順番に動かす |
+| `permissions: id-token: write` | OIDC のトークンをもらうのに要る |
+| `vars.EC2_INSTANCE_ID` | リポジトリの Variables(秘密でない値)。秘密の値は Secrets |
+
+- 出すのは「release の最新」ではなく、**テストを通ったそのコミット**(`github.sha`)。途中で別の push があっても、テストしていないコードは出ない
+- main と release に続けて push すると、チェックが2回動く(CI と Deploy の check)。そのかわり、CI の結果を待たずに出しても安全
+
+### ブランチは「しおり」
+
+ブランチはコードのコピーではなく、**どのコミットを指しているかの「しおり」**。
+
+```
+A ─ B ─ C ─ D ─ E
+        ↑       ↑
+    release    main      → git push origin main:release で、release のしおりが E に移る
+```
+
+- release には「差分だけ」ではなく、**E までのコード全部**が入る
+- 変更はいつも main にコミットし、出すときに `main:release` で送る(release に直接コミットすると main と食い違う)
+- 戻したいときは、前のコミットを release に送り直す(ただし DB のマイグレーションは戻らない)
+
+### 毎回まるごと作り直しても速い理由
+
+Docker は、前回と同じ部分を**キャッシュ**から使い回す。変わったところから後ろだけを作り直す。
+
+| 何を変えたか | ビルドの重さ |
+|---|---|
+| ページの文やコードだけ | 軽め |
+| `package.json` | 重め(`npm ci` からやり直し) |
+| DB のテーブル | migrate が、まだ当てていないマイグレーションだけを当てる |
+
+### Node.js 20 の注意書き
+
+`Node.js 20 is deprecated ... forced to run on Node.js 24` はエラーではなく注意書き。使っているアクションが古い Node 向け → 新しい版(`configure-aws-credentials@v6`)に上げて消した。
+
+---
+
 ## Noname では？
 
 **CI は導入済み**(コミット 6010341、GitHub Actions で ✅ を確認)。
@@ -151,6 +208,6 @@ it("グループ名は50文字まで", () => {
 - main に push すると、lint → 型チェック → テスト(`validation.test.ts` の35件)が動く
 - DB は使わないので、Pi の DB やパスワードは GitHub に渡していない
 - push する前に手元で `npm run lint && npm run typecheck && npm test` を実行しておけば、CI で ❌ になることはほぼない
-- **CD はまだ**：要件①でデプロイ先(VPS / EC2 / ECS)が決まってから、「release にマージしたらデプロイ」を `ci.yml` とは別のファイルで追加する
+- **CD も導入済み**(2026-12-11)：`deploy.yml`。`git push origin main:release` で本番に出る
 - 今のテストは DB を使わない部分だけ。Server Actions など DB を使うテストは、あとで考える
 - 関連：[zod.md](zod.md)(テストしているルール)、[api-separation.md](api-separation.md)(次にやる②)

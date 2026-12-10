@@ -40,8 +40,28 @@ curl -s https://checkip.amazonaws.com    # サーバーの外から見たアド�
 
 ---
 
+## Email Routing(2026-12-11 追記)
+
+**`support@tsumee.com` に来たメールを、自分の Gmail に転送する Cloudflare の無料の機能**。個人のアドレスを公開せずに、問い合わせ先を作れる。
+
+1. Cloudflare →「メール」→「Email Routing」→ 開始する
+2. カスタムアドレス `support` → 宛先に自分の Gmail(確認のメールのリンクを押す)
+3. 「レコードを追加して有効にする」→ MX(3つ)と TXT(SPF)が自動で足される
+
+| レコード | 役目 |
+|---|---|
+| MX | 「このドメイン宛てのメールは、ここに届けて」という案内 |
+| TXT(SPF) | 「このサーバーは、このドメインのメールを扱ってよい」という宣言 |
+
+- SES とはぶつからない(SES は**送る**側、Email Routing は**受け取る**側)
+- 試すときは、転送先とは別のアドレスから送る(自分から自分だと受信トレイに出ないことがある)
+- Gmail からそのまま返信すると、Gmail のアドレスが相手に見える
+
+---
+
 ## Noname では？
 
 - A レコード(サイト)と、SES の DKIM の CNAME 3つを登録している。どれも灰色
+- Email Routing で `support@tsumee.com` を Gmail に転送している(MX・SPF は Cloudflare が足した)
 - `www.tsumee.com` はまだ用意していない
 - あとで A レコードをオレンジにするかは検討中

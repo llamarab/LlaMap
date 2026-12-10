@@ -222,9 +222,84 @@ docker compose exec api sh -c 'echo "USER: ${#SMTP_USER}文字, 先頭=$(echo "$
 
 ---
 
+## GitHub Actions から AWS を使う(OIDC)(2026-12-11 追記)
+
+**アクセスキーを GitHub に置かずに、GitHub Actions が IAM ロールを一時的に借りる仕組み**。
+
+```
+GitHub Actions ──「私は llamarab/Noname の release です」という身分証(OIDC トークン)──→ AWS STS
+AWS STS ── ロールの信頼ポリシーと照らし合わせる ──→ 合えば、一時的な鍵を渡す(1時間ほどで切れる)
+```
+
+| 用意するもの | 中身 |
+|---|---|
+| IAM の ID プロバイダ | OpenID Connect。URL `https://token.actions.githubusercontent.com`、対象者 `sts.amazonaws.com` |
+| IAM ロール(`tsumee-github-deploy`) | **信頼ポリシー**: だれに貸すか / **許可ポリシー**: 借りた人が何をできるか |
+| GitHub の Variables | ロールの ARN(秘密ではない) |
+
+- IAM は「グローバル」なサービス。画面の右上がグローバルなのは正常
+
+### 信頼ポリシーの sub は「番号付き」だった
+
+GitHub が名乗る `sub` は、名前の後ろに**変わらない番号**が付く形だった。
+
+```
+古い形(断られた): repo:llamarab/Noname:ref:refs/heads/release
+実際の形        : repo:llamarab@212984579/Noname@1354441136:ref:refs/heads/release
+```
+
+- 番号はアカウントとリポジトリの ID。名前を変えたり、同じ名前で作り直されたりしても、なりすまされない
+- 比べるときは大文字・小文字も区別される
+
+### 断られたときの調べ方
+
+エラーの文で、どこが悪いか絞れる。
+
+| エラー | 原因 |
+|---|---|
+| `No OpenIDConnect provider found` | ID プロバイダがない |
+| `Incorrect token audience` | ID プロバイダの対象者が違う |
+| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | 借りに行くロールが違う、または信頼ポリシーと合わない |
+
+推測で直さず、**実際に名乗っている中身を見る**のが早い。ワークフローに一時的なステップを足して、トークンの中身(`sub` など)だけを表示した(トークンそのものは表示しない)。
+
+```sh
+token=$(curl -s -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+  "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -r .value)
+payload=$(echo "${token}" | cut -d. -f2 | tr '_-' '/+')
+while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload="${payload}="; done   # Base64 の詰め物
+echo "${payload}" | base64 -d | jq '{sub, aud, iss, repository, ref}'
+```
+
+- トークン(JWT)は `ヘッダー.中身.署名` の3つを `.` でつないだもの。真ん中が Base64 → [base64.md](../2026-12-10/base64.md)
+
+---
+
+## SSM の Run Command(2026-12-11 追記)
+
+**SSH のポートを開けずに、AWS 経由で EC2 にコマンドを送る仕組み**。
+
+| | SSH | SSM(Run Command) |
+|---|---|---|
+| 入口 | 22番を開ける(GitHub から使うなら世界中に) | ポートを開けない。EC2 の中のエージェントが AWS に取りに行く |
+| 鍵 | 秘密鍵を GitHub に置く | IAM ロールで許可する |
+| 要るもの | — | EC2 のロールに `AmazonSSMManagedInstanceCore`。フリートマネージャーに「オンライン」で出る |
+
+```sh
+aws ssm send-command --instance-ids i-... --document-name AWS-RunShellScript \
+  --parameters file://params.json --query Command.CommandId --output text
+aws ssm get-command-invocation --command-id ... --instance-id i-... --query Status
+```
+
+- コマンドは root で動く → `runuser -l ubuntu -c '...'` で ubuntu として動かす(デプロイキーや docker の権限が ubuntu にあるため)
+- デプロイ用ロールの許可は「その EC2 に `AWS-RunShellScript` を送る」と「結果を見る」だけに絞った
+
+---
+
 ## Noname では？
 
 - 2026-12-09 に `https://tsumee.com` として公開した。上の全部を使っている → 全体の流れは [deploy.md](deploy.md)
 - アイコンの写真は、本番では S3、開発ではローカルのフォルダに置く(`S3_BUCKET` があるかで切り替え)
 - 2026-12-10: SES のサンドボックスが外れ、IAM SMTP 認証情報でメールが送れるようになった
-- 残り: ③ CD(自動デプロイ)、バックアップを S3 にも置く
+- 2026-12-11: CD を作った(OIDC で借りたロールから、SSM で EC2 にデプロイ)
+- 残り: バックアップを S3 にも置く
