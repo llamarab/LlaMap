@@ -1,0 +1,50 @@
+# ニュースを集める RSS の一覧。
+# [[category]] が分野、その中の [[category.feed]] が1本の RSS。
+# include を書くと、見出しにそのどれかを含む記事だけを残す（大文字・小文字は区別しない）。
+# limit は1回に載せる最大件数（書かなければ 10）。
+
+[[category]]
+name = "Web 開発"
+
+  [[category.feed]]
+  name = "JSer.info"
+  url = "https://jser.info/rss/"
+
+  [[category.feed]]
+  name = "Next.js Blog"
+  url = "https://nextjs.org/feed.xml"
+
+  [[category.feed]]
+  name = "React Blog"
+  url = "https://react.dev/rss.xml"
+
+  [[category.feed]]
+  name = "Prisma Blog"
+  url = "https://www.prisma.io/blog/rss.xml"
+
+  [[category.feed]]
+  name = "Zenn トレンド"
+  url = "https://zenn.dev/feed"
+  limit = 8
+
+[[category]]
+name = "AWS・インフラ"
+
+  [[category.feed]]
+  name = "AWS ブログ（日本語）"
+  url = "https://aws.amazon.com/jp/blogs/news/feed/"
+  limit = 6
+
+  [[category.feed]]
+  name = "AWS What's New"
+  url = "https://aws.amazon.com/about-aws/whats-new/recent/feed/"
+  include = ["EC2", "S3", "SES", "CloudFront", "IAM", "Systems Manager", "Graviton", "Tokyo"]
+
+  [[category.feed]]
+  name = "DevelopersIO"
+  url = "https://dev.classmethod.jp/feed/"
+  include = ["EC2", "S3", "SES", "IAM", "SSM", "Systems Manager", "Docker", "GitHub Actions", "Cloudflare", "Next.js"]
+
+  [[category.feed]]
+  name = "Publickey"
+  url = "https://www.publickey1.jp/atom.xml"
