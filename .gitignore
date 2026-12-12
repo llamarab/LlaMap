@@ -1,2 +1,4 @@
 .DS_Store
 News/.venv/
+News/*.md
+News/seen.json
