@@ -46,5 +46,23 @@ name = "AWS・インフラ"
   include = ["EC2", "S3", "SES", "IAM", "SSM", "Systems Manager", "Docker", "GitHub Actions", "Cloudflare", "Next.js"]
 
   [[category.feed]]
+  name = "サーバーワークス"
+  url = "https://blog.serverworks.co.jp/rss"
+  limit = 5
+
+  [[category.feed]]
   name = "Publickey"
   url = "https://www.publickey1.jp/atom.xml"
+
+[[category]]
+name = "IT 全般"
+
+  [[category.feed]]
+  name = "はてなブックマーク IT"
+  url = "https://b.hatena.ne.jp/hotentry/it.rss"
+  limit = 8
+
+  [[category.feed]]
+  name = "Hacker News（200ポイント以上）"
+  url = "https://hnrss.org/newest?points=200"
+  limit = 8

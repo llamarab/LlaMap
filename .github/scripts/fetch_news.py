@@ -44,6 +44,10 @@ def matches(title, include):
 
 def collect(feed, seen, now):
     parsed = feedparser.parse(feed["url"], agent="LlaMap-news/1.0")
+    status = parsed.get("status", 200)
+    if status >= 400:
+        print(f"取得に失敗: {feed['name']} (HTTP {status})", file=sys.stderr)
+        return []
     if parsed.bozo and not parsed.entries:
         print(f"取得に失敗: {feed['name']} ({parsed.bozo_exception})", file=sys.stderr)
         return []
