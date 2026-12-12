@@ -5,8 +5,10 @@
 - 新しい見出しが1件もなければ、ファイルを作らない
 """
 
+import http.client
 import json
 import re
+import socket
 import sys
 import tomllib
 from datetime import datetime, timedelta, timezone
@@ -18,6 +20,7 @@ JST = timezone(timedelta(hours=9))
 MAX_AGE_DAYS = 3
 SEEN_KEEP_DAYS = 60
 DEFAULT_LIMIT = 10
+TIMEOUT_SECONDS = 15  # 返事がこれ以上来ないサイトは飛ばす
 
 ROOT = Path(__file__).resolve().parents[2]
 NEWS_DIR = ROOT / "News"
@@ -43,7 +46,12 @@ def matches(title, include):
 
 
 def collect(feed, seen, now):
-    parsed = feedparser.parse(feed["url"], agent="LlaMap-news/1.0")
+    print(f"取得中: {feed['name']}", flush=True)
+    try:
+        parsed = feedparser.parse(feed["url"], agent="LlaMap-news/1.0")
+    except (OSError, http.client.HTTPException) as error:
+        print(f"取得に失敗: {feed['name']} ({error})", file=sys.stderr)
+        return []
     status = parsed.get("status", 200)
     if status >= 400:
         print(f"取得に失敗: {feed['name']} (HTTP {status})", file=sys.stderr)
@@ -84,6 +92,7 @@ def render(today, sections):
 
 
 def main():
+    socket.setdefaulttimeout(TIMEOUT_SECONDS)
     now = datetime.now(timezone.utc)
     today = now.astimezone(JST).strftime("%Y-%m-%d")
     config = tomllib.loads(FEEDS_FILE.read_text(encoding="utf-8"))
