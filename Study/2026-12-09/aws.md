@@ -302,4 +302,4 @@ aws ssm get-command-invocation --command-id ... --instance-id i-... --query Stat
 - アイコンの写真は、本番では S3、開発ではローカルのフォルダに置く(`S3_BUCKET` があるかで切り替え)
 - 2026-12-10: SES のサンドボックスが外れ、IAM SMTP 認証情報でメールが送れるようになった
 - 2026-12-11: CD を作った(OIDC で借りたロールから、SSM で EC2 にデプロイ)
-- 残り: バックアップを S3 にも置く
+- 2026-12-12: DB のバックアップを S3 にも置いた → [backup.md](../2026-12-12/backup.md)
